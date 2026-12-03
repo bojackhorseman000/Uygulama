@@ -34,3 +34,7 @@ Ana ekranda boş alana uzun bas veya Ayarlar düğmesini kullan. Favori düzenle
 ## Sabit APK imzası
 
 GitHub Actions, `SADE_SIGNING_SECRET` isimli repository secret içinden iki satır okur: PKCS12 parolası ve Base64 kodlu PKCS12 dosyası. Anahtar takma adı `sade-launcher` olmalıdır. Anahtarı, parolayı ve secret içeriğini hiçbir zaman kaynak koda ekleme. Aynı anahtarı tüm sürümlerde kullan ve güvenli çevrimdışı yedeğini sakla. Secret tanımlandıktan sonra Actions > Android APK > Run workflow ile main dalını derle. Önceki geçici debug imzalı sürümden sabit imzalı sürüme geçerken bir kez kaldırıp yeniden kurmak gerekir; yerel ayarlar silinebilir. Sonraki sürümlerde paket adı ve imza korunursa güncelleme mümkündür.
+
+## v0.3.0
+
+Ana ekran: daha hafif saat yazısı, kompakt arama düğmesi, saat hizalaması, yuvarlatılabilir widget köşeleri ve widget'ların saat ile favoriler arasında veya altta ayrı bölümlerde gösterilmesi. Ayarlar > Kaydırma kısayolları bölümünden sağa/sola kaydırma için uygulama, menü, ayarlar, widget yönetimi veya kapalı seçeneklerini seç. Varsayılan: sola uygulama menüsü, sağa ayarlar. Android sistem geri hareketini tetiklememek için ekran kenarından değil ortasından kaydır. Widget içindeki kaydırılabilir kontroller kendi hareketlerini yakalayabilir.

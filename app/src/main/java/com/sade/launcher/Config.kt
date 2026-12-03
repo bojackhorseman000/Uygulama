@@ -24,7 +24,12 @@ data class Config(
     val showIcons: Boolean = false,
     val favorites: List<String> = emptyList(),
     val hidden: Set<String> = emptySet(),
-    val aliases: Map<String, String> = emptyMap()
+    val aliases: Map<String, String> = emptyMap(),
+    val swipeLeft: String = "drawer",
+    val swipeRight: String = "settings",
+    val showGestureHints: Boolean = false,
+    val roundWidgets: Boolean = true,
+    val clockAlignment: String = "center"
 ) {
     fun label(id: String, original: String) = aliases[id]?.takeIf { it.isNotBlank() } ?: original
     fun toggleFavorite(id: String) = copy(favorites = if (id in favorites) favorites - id else favorites + id)
@@ -76,7 +81,12 @@ class ConfigStore(private val p: SharedPreferences) {
             showIcons = p.getBoolean("icons", false),
             favorites = array("favorites"),
             hidden = array("hidden").toSet(),
-            aliases = aliases
+            aliases = aliases,
+            swipeLeft = p.getString("swipeLeft", "drawer") ?: "drawer",
+            swipeRight = p.getString("swipeRight", "settings") ?: "settings",
+            showGestureHints = p.getBoolean("gestureHints", false),
+            roundWidgets = p.getBoolean("roundWidgets", true),
+            clockAlignment = p.getString("clockAlignment", "center") ?: "center"
         )
     }
     fun write(c: Config) {
@@ -88,6 +98,9 @@ class ConfigStore(private val p: SharedPreferences) {
             .putBoolean("status", c.showStatus).putBoolean("icons", c.showIcons)
             .putString("favorites", JSONArray(c.favorites).toString())
             .putString("hidden", JSONArray(c.hidden.toList()).toString())
-            .putString("aliases", JSONObject(c.aliases).toString()).apply()
+            .putString("aliases", JSONObject(c.aliases).toString())
+            .putString("swipeLeft", c.swipeLeft).putString("swipeRight", c.swipeRight)
+            .putBoolean("gestureHints", c.showGestureHints).putBoolean("roundWidgets", c.roundWidgets)
+            .putString("clockAlignment", c.clockAlignment).apply()
     }
 }
