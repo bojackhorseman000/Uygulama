@@ -28,10 +28,11 @@ data class AppEntry(val component: ComponentName, val name: String) {
     val id: String get() = component.flattenToString()
 }
 
-enum class Screen { HOME, DRAWER, SETTINGS }
+enum class Screen { HOME, DRAWER, SETTINGS, WIDGETS }
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: ConfigStore
+    private lateinit var widgets: WidgetController
     private var config by mutableStateOf(Config())
     private var apps by mutableStateOf(emptyList<AppEntry>())
     private var screen by mutableStateOf(Screen.HOME)
@@ -45,6 +46,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = ConfigStore(getSharedPreferences("launcher", MODE_PRIVATE))
         config = store.read()
+        widgets = WidgetController(this) { screen = Screen.HOME }
+        widgets.restore(savedInstanceState)
+        screen = savedInstanceState?.getString("screen")?.let { runCatching { Screen.valueOf(it) }.getOrNull() } ?: Screen.HOME
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= 29) {
             window.isStatusBarContrastEnforced = false
@@ -60,16 +64,41 @@ class MainActivity : ComponentActivity() {
             addDataScheme("package")
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent {
-            BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
+            BackHandler(enabled = screen != Screen.HOME) {
+                screen = if (screen == Screen.WIDGETS) Screen.SETTINGS else Screen.HOME
+            }
             LauncherUi(
                 config = config, apps = apps, screen = screen,
                 navigate = { screen = it },
                 update = ::save,
                 launch = ::openApp,
                 appInfo = ::openInfo,
-                chooseHome = ::chooseHome
+                chooseHome = ::chooseHome,
+                widgets = widgets
             )
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        widgets.startListening()
+    }
+
+    override fun onStop() {
+        widgets.stopListening()
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("screen", screen.name)
+        widgets.savePending(outState)
+    }
+
+    @Deprecated("Widget host uses Android's configuration result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        widgets.handleResult(requestCode, resultCode)
     }
 
     override fun onResume() {
@@ -113,7 +142,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateBars() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        val lightBackground = parseColor(config.background, Color.Black).luminance() > 0.5f
+        val lightBackground = parseColor(config.background, Color.Black).luminance() > 0.179f
         controller.isAppearanceLightStatusBars = lightBackground
         controller.isAppearanceLightNavigationBars = lightBackground
         if (config.showStatus) controller.show(WindowInsetsCompat.Type.statusBars())

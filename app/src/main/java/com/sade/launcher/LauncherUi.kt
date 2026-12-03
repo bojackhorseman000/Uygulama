@@ -64,27 +64,42 @@ private val Config.align get() = when (alignment) {
 fun LauncherUi(
     config: Config, apps: List<AppEntry>, screen: Screen,
     navigate: (Screen) -> Unit, update: (Config) -> Unit,
-    launch: (AppEntry) -> Unit, appInfo: (AppEntry) -> Unit, chooseHome: () -> Unit
+    launch: (AppEntry) -> Unit, appInfo: (AppEntry) -> Unit, chooseHome: () -> Unit,
+    widgets: WidgetController
 ) {
     var selected by remember { mutableStateOf<AppEntry?>(null) }
-    val scheme = if (config.bg.luminance() > 0.5f) lightColorScheme(
-        primary = config.fg, onPrimary = config.bg, background = config.bg,
-        surface = config.bg, onSurface = config.fg, onBackground = config.fg,
-        secondary = config.fg, onSecondary = config.bg
+    // Settings use their own readable foreground, independent of home text color.
+    val ink = if (config.bg.luminance() > 0.179f) Color.Black else Color.White
+    val muted = androidx.compose.ui.graphics.lerp(config.bg, ink, 0.72f)
+    val panel = androidx.compose.ui.graphics.lerp(config.bg, ink, 0.12f)
+    val outline = androidx.compose.ui.graphics.lerp(config.bg, ink, 0.48f)
+    val scheme = if (ink == Color.Black) lightColorScheme(
+        primary = ink, onPrimary = config.bg, background = config.bg,
+        surface = config.bg, onSurface = ink, onBackground = ink,
+        secondary = ink, onSecondary = config.bg, secondaryContainer = panel,
+        onSecondaryContainer = ink, surfaceVariant = panel, onSurfaceVariant = muted,
+        outline = outline, outlineVariant = outline, surfaceContainer = panel,
+        surfaceContainerHigh = panel, surfaceContainerHighest = panel
     ) else darkColorScheme(
-        primary = config.fg, onPrimary = config.bg, background = config.bg,
-        surface = config.bg, onSurface = config.fg, onBackground = config.fg,
-        secondary = config.fg, onSecondary = config.bg
+        primary = ink, onPrimary = config.bg, background = config.bg,
+        surface = config.bg, onSurface = ink, onBackground = ink,
+        secondary = ink, onSecondary = config.bg, secondaryContainer = panel,
+        onSecondaryContainer = ink, surfaceVariant = panel, onSurfaceVariant = muted,
+        outline = outline, outlineVariant = outline, surfaceContainer = panel,
+        surfaceContainerHigh = panel, surfaceContainerHighest = panel
     )
     MaterialTheme(colorScheme = scheme) {
-        Box(Modifier.fillMaxSize().background(config.bg).systemBarsPadding()) {
-            when (screen) {
-                Screen.HOME -> Home(config, apps, { navigate(Screen.DRAWER) },
-                    { navigate(Screen.SETTINGS) }, launch, { selected = it })
-                Screen.DRAWER -> Drawer(config, apps, { navigate(Screen.HOME) },
-                    { navigate(Screen.SETTINGS) }, launch, { selected = it })
-                Screen.SETTINGS -> SettingsPage(config, apps, update, chooseHome,
-                    { navigate(Screen.HOME) }, { selected = it })
+        Surface(Modifier.fillMaxSize(), color = config.bg, contentColor = ink) {
+            Box(Modifier.fillMaxSize().systemBarsPadding()) {
+                when (screen) {
+                    Screen.HOME -> Home(config, apps, { navigate(Screen.DRAWER) },
+                        { navigate(Screen.SETTINGS) }, launch, { selected = it }, widgets)
+                    Screen.DRAWER -> Drawer(config, apps, { navigate(Screen.HOME) },
+                        { navigate(Screen.SETTINGS) }, launch, { selected = it })
+                    Screen.SETTINGS -> SettingsPage(config, apps, update, chooseHome,
+                        { navigate(Screen.HOME) }, { selected = it }, { navigate(Screen.WIDGETS) })
+                    Screen.WIDGETS -> WidgetSettings(widgets, { navigate(Screen.SETTINGS) })
+                }
             }
         }
         selected?.let { app ->
@@ -95,7 +110,8 @@ fun LauncherUi(
 
 @Composable
 private fun Home(c: Config, apps: List<AppEntry>, drawer: () -> Unit,
-                 settings: () -> Unit, launch: (AppEntry) -> Unit, options: (AppEntry) -> Unit) {
+                 settings: () -> Unit, launch: (AppEntry) -> Unit, options: (AppEntry) -> Unit,
+                 widgets: WidgetController) {
     val byId = remember(apps) { apps.associateBy { it.id } }
     val favorites = c.favorites.filterNot { it in c.hidden }.mapNotNull(byId::get)
     var now by remember { mutableStateOf(ZonedDateTime.now()) }
@@ -121,7 +137,20 @@ private fun Home(c: Config, apps: List<AppEntry>, drawer: () -> Unit,
             fontSize = c.clockSize.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (favorites.isEmpty()) {
+            if (widgets.entries.isNotEmpty()) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = maxHeight),
+                    verticalArrangement = Arrangement.spacedBy(c.spacing.dp)) {
+                    items(widgets.entries.filter { it.above }, key = { "widget:" + it.id }) { widget ->
+                        HostedWidget(widgets, widget)
+                    }
+                    items(favorites, key = { it.id }) { app ->
+                        AppRow(c, app, c.horizontal, { launch(app) }, { options(app) })
+                    }
+                    items(widgets.entries.filterNot { it.above }, key = { "widget:" + it.id }) { widget ->
+                        HostedWidget(widgets, widget)
+                    }
+                }
+            } else if (favorites.isEmpty()) {
                 Text("Favori eklemek için uygulamaya uzun bas", color = c.fg.copy(alpha = 0.65f),
                     textAlign = TextAlign.Center, modifier = Modifier.clickable(onClick = drawer).padding(16.dp))
             } else {
@@ -270,7 +299,8 @@ private fun AppOptions(c: Config, app: AppEntry, update: (Config) -> Unit,
 
 @Composable
 private fun SettingsPage(c: Config, apps: List<AppEntry>, update: (Config) -> Unit,
-                         chooseHome: () -> Unit, back: () -> Unit, options: (AppEntry) -> Unit) {
+                         chooseHome: () -> Unit, back: () -> Unit, options: (AppEntry) -> Unit,
+                         openWidgets: () -> Unit) {
     var reset by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -282,6 +312,11 @@ private fun SettingsPage(c: Config, apps: List<AppEntry>, update: (Config) -> Un
             item {
                 Button(onClick = chooseHome, modifier = Modifier.fillMaxWidth()) {
                     Text("Varsayılan ana ekran olarak seç")
+                }
+            }
+            item {
+                OutlinedButton(onClick = openWidgets, modifier = Modifier.fillMaxWidth()) {
+                    Text("Widget ekle ve düzenle")
                 }
             }
             item { Heading("Görünüm") }
@@ -312,7 +347,7 @@ private fun SettingsPage(c: Config, apps: List<AppEntry>, update: (Config) -> Un
             item { NumberSetting("Saat boyutu", c.clockSize, 24..76, "sp") { update(c.copy(clockSize = it)) } }
             item { HorizontalDivider(); Heading("Favoriler") }
             item { Text("Sıralama ve isim için dokun. Yeni favoriler uygulama menüsünden eklenir.",
-                color = c.fg.copy(alpha = 0.7f), fontSize = 13.sp) }
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
             items(c.favorites.mapNotNull { id -> apps.firstOrNull { it.id == id } }, key = { "fav:" + it.id }) { app ->
                 TextButton(onClick = { options(app) }, modifier = Modifier.fillMaxWidth()) {
                     Text(c.label(app.id, app.name))

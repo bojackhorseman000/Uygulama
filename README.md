@@ -8,6 +8,7 @@ AMOLED siyah, metin odaklı, özelleştirilebilir Android ana ekranı. Android 8
 - Yukarı kaydırarak ya da Ara düğmesiyle açılan alfabetik uygulama menüsü; Türkçe sıralama, arama ve harf kısayolları.
 - Uygulamaya uzun basarak favoriye ekleme, sıralama, adını değiştirme, gizleme ve sistem uygulama bilgisi.
 - Arka plan/yazı rengi (HEX dahil), yazı tipi, kalınlığı, boyutu, aralık, hizalama, isteğe bağlı simgeler, saat boyutu/biçimi ve durum çubuğu.
+- Gerçek Android widget desteği: Ayarlar > Widget ekle ve düzenle. Widget seçimi, sistem bağlama izni ve sağlayıcı yapılandırması; tam genişlik, yükseklik, favorilerin üstü/altı, kaldırma. Seçim ve boyut kalıcıdır.
 - Ayarlar cihazda kalıcıdır. Varsayılan ana ekran seçimi sistemin onayıyla yapılır.
 
 ## Kurulum / derleme
@@ -28,4 +29,4 @@ Ana ekranda boş alana uzun bas veya Ayarlar düğmesini kullan. Favori düzenle
 
 ## Kapsam
 
-İlk sürüm yalnızca aktif Android kullanıcı profilindeki başlatılabilir uygulamaları listeler. İş profili, uygulama kullanım istatistikleri, zamanlanmış profiller, serbest sürükle-bırak yerleşim, widget, duvar kâğıdı ve ayar yedekleme sonraki geliştirmelerdir. Gerçek cihaz davranışı ayrıca test edilmelidir.
+İlk sürüm yalnızca aktif Android kullanıcı profilindeki başlatılabilir uygulamaları listeler. İş profili, uygulama kullanım istatistikleri, zamanlanmış profiller, serbest sürükle-bırak yerleşim, serbest widget yerleşimi, duvar kâğıdı ve ayar yedekleme sonraki geliştirmelerdir. Gerçek cihaz davranışı ayrıca test edilmelidir.
