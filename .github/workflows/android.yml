@@ -23,10 +23,35 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Unit tests and debug APK
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Build signed APK
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          SIGNING_SECRET: ${{ secrets.SADE_SIGNING_SECRET }}
+        run: |
+          if [[ -z "$SIGNING_SECRET" ]]; then
+            echo "::error::Set repository Actions secret SADE_SIGNING_SECRET before building a signed APK."
+            exit 1
+          fi
+          mapfile -t parts < <(printf '%s' "$SIGNING_SECRET" | tr -d '\r')
+          if [[ ${#parts[@]} -ne 2 || -z "${parts[0]}" || -z "${parts[1]}" ]]; then
+            echo "::error::Invalid signing secret format (expected two lines)."
+            exit 1
+          fi
+          export SADE_SIGNING_PASSWORD="${parts[0]}"
+          echo "::add-mask::$SADE_SIGNING_PASSWORD"
+          export SADE_SIGNING_STORE="$RUNNER_TEMP/sade-launcher.p12"
+          umask 077
+          printf '%s' "${parts[1]}" | base64 --decode > "$SADE_SIGNING_STORE"
+          trap 'rm -f "$SADE_SIGNING_STORE"' EXIT
+          unset SIGNING_SECRET parts
+          gradle --no-daemon :app:assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
-          name: sade-launcher-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: sade-launcher
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

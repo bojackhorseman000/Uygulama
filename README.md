@@ -13,7 +13,7 @@ AMOLED siyah, metin odaklı, özelleştirilebilir Android ana ekranı. Android 8
 
 ## Kurulum / derleme
 
-GitHub Actions > Android APK > son başarılı çalıştırma > Artifacts > sade-launcher-debug. ZIP içindeki app-debug.apk dosyasını telefona aktar. Android'in ilgili kaynaktan uygulama yükleme iznini gerektiğinde aç. Uygulamada Ayarlar > Varsayılan ana ekran olarak seç.
+GitHub Actions > Android APK > son başarılı çalıştırma > Artifacts > sade-launcher. ZIP içindeki app-release.apk dosyasını telefona aktar. Android'in ilgili kaynaktan uygulama yükleme iznini gerektiğinde aç. Uygulamada Ayarlar > Varsayılan ana ekran olarak seç.
 
 Yerel derleme: Android Studio'da proje klasörünü aç, Gradle 8.9 ve JDK 17 kullan. Android SDK 35 gereklidir. Gradle kuruluysa:
 
@@ -21,7 +21,7 @@ Yerel derleme: Android Studio'da proje klasörünü aç, Gradle 8.9 ve JDK 17 ku
 gradle :app:testDebugUnitTest :app:assembleDebug
 ```
 
-APK: app/build/outputs/apk/debug/app-debug.apk. Bu sürüm debug imzalıdır; üretim sürümü değildir. Gradle wrapper ikili dosyası henüz dahil değil; CI sabit Gradle sürümü kullanır.
+APK: app/build/outputs/apk/debug/app-debug.apk. Yerel debug APK geçici debug anahtarıyla imzalanır. Güncelleme uyumluluğu için GitHub Actions tarafından üretilen sabit imzalı release APK kullanılmalıdır. Gradle wrapper ikili dosyası henüz dahil değil; CI sabit Gradle sürümü kullanır.
 
 ## Kullanım
 
@@ -30,3 +30,7 @@ Ana ekranda boş alana uzun bas veya Ayarlar düğmesini kullan. Favori düzenle
 ## Kapsam
 
 İlk sürüm yalnızca aktif Android kullanıcı profilindeki başlatılabilir uygulamaları listeler. İş profili, uygulama kullanım istatistikleri, zamanlanmış profiller, serbest sürükle-bırak yerleşim, serbest widget yerleşimi, duvar kâğıdı ve ayar yedekleme sonraki geliştirmelerdir. Gerçek cihaz davranışı ayrıca test edilmelidir.
+
+## Sabit APK imzası
+
+GitHub Actions, `SADE_SIGNING_SECRET` isimli repository secret içinden iki satır okur: PKCS12 parolası ve Base64 kodlu PKCS12 dosyası. Anahtar takma adı `sade-launcher` olmalıdır. Anahtarı, parolayı ve secret içeriğini hiçbir zaman kaynak koda ekleme. Aynı anahtarı tüm sürümlerde kullan ve güvenli çevrimdışı yedeğini sakla. Secret tanımlandıktan sonra Actions > Android APK > Run workflow ile main dalını derle. Önceki geçici debug imzalı sürümden sabit imzalı sürüme geçerken bir kez kaldırıp yeniden kurmak gerekir; yerel ayarlar silinebilir. Sonraki sürümlerde paket adı ve imza korunursa güncelleme mümkündür.

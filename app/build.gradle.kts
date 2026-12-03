@@ -10,8 +10,19 @@ android {
         applicationId = "com.sade.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
+    }
+    val stableStore = System.getenv("SADE_SIGNING_STORE")
+    if (!stableStore.isNullOrBlank()) {
+        val stable = signingConfigs.create("stable") {
+            storeFile = file(stableStore)
+            storePassword = requireNotNull(System.getenv("SADE_SIGNING_PASSWORD"))
+            keyAlias = "sade-launcher"
+            keyPassword = storePassword
+            storeType = "PKCS12"
+        }
+        buildTypes.getByName("release").signingConfig = stable
     }
     buildFeatures { compose = true }
     compileOptions {
