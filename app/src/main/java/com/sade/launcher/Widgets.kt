@@ -7,6 +7,9 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
+import android.os.Process
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +35,9 @@ class WidgetController(private val activity: Activity, private val onAdded: () -
         private set
     var pendingId by mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID)
         private set
+    var lastError by mutableStateOf<String?>(null)
+        private set
+    private var reconfiguring = false
     private val bindRequest = 5101
     private val configRequest = 5102
 
@@ -54,6 +60,7 @@ class WidgetController(private val activity: Activity, private val onAdded: () -
     fun restore(state: Bundle?) {
         pendingId = state?.getInt("pendingWidget", AppWidgetManager.INVALID_APPWIDGET_ID)
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
+        reconfiguring = state?.getBoolean("reconfiguringWidget") ?: false
         // Recover or remove orphan allocations after a process dies during setup.
         val stale = prefs.getInt("pending", AppWidgetManager.INVALID_APPWIDGET_ID)
         if (stale != AppWidgetManager.INVALID_APPWIDGET_ID && stale != pendingId) {
@@ -62,7 +69,10 @@ class WidgetController(private val activity: Activity, private val onAdded: () -
         }
     }
 
-    fun savePending(state: Bundle) { state.putInt("pendingWidget", pendingId) }
+    fun savePending(state: Bundle) {
+        state.putInt("pendingWidget", pendingId)
+        state.putBoolean("reconfiguringWidget", reconfiguring)
+    }
     fun startListening() { runCatching { host.startListening() } }
     fun stopListening() { runCatching { host.stopListening() } }
 
@@ -81,60 +91,122 @@ class WidgetController(private val activity: Activity, private val onAdded: () -
     fun createView(id: Int, info: AppWidgetProviderInfo): AppWidgetHostView =
         host.createView(activity, id, info)
 
+    private fun initialHeight(provider: AppWidgetProviderInfo): Int =
+        (provider.minHeight / activity.resources.displayMetrics.density).roundToInt().coerceIn(100, 600)
+
+    private fun options(provider: AppWidgetProviderInfo): Bundle {
+        val metrics = activity.resources.displayMetrics
+        val width = (metrics.widthPixels / metrics.density).roundToInt().minus(56).coerceAtLeast(1)
+        val height = initialHeight(provider)
+        return Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, width)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, height)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+        }
+    }
+
     @Suppress("DEPRECATION")
     fun add(provider: AppWidgetProviderInfo) {
         if (pendingId != AppWidgetManager.INVALID_APPWIDGET_ID) return
+        lastError = null
+        reconfiguring = false
         try {
             pendingId = host.allocateAppWidgetId()
             prefs.edit().putInt("pending", pendingId).apply()
-            if (manager.bindAppWidgetIdIfAllowed(pendingId, provider.provider)) {
+            val opts = options(provider)
+            if (manager.bindAppWidgetIdIfAllowed(pendingId, provider.profile, provider.provider, opts)) {
                 configureOrFinish()
             } else {
                 activity.startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId)
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider.provider)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, provider.profile)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, opts)
                 }, bindRequest)
             }
-        } catch (_: Exception) {
-            cancelPending()
-            toast("Widget eklenemedi")
+        } catch (e: Exception) {
+            fail("Widget bağlama işlemi başarısız: " + label(provider), e)
         }
     }
+
+    private fun optionalConfiguration(provider: AppWidgetProviderInfo): Boolean =
+        Build.VERSION.SDK_INT >= 31 &&
+            provider.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
 
     private fun configureOrFinish() {
         val provider = info(pendingId)
         if (provider == null) {
-            cancelPending()
-            toast("Widget bağlanamadı")
+            fail("Android widget bağlantısını tamamlamadı. Tekrar eklemeyi dene.")
             return
         }
-        if (provider.configure != null) {
-            try {
-                host.startAppWidgetConfigureActivityForResult(activity, pendingId, 0, configRequest, null)
-            } catch (_: Exception) {
-                cancelPending()
-                toast("Widget yapılandırması açılamadı")
-            }
-        } else finishPending()
+        runCatching { manager.updateAppWidgetOptions(pendingId, options(provider)) }
+        if (provider.configure == null || optionalConfiguration(provider)) finishPending()
+        else launchConfiguration(provider)
     }
 
-    fun handleResult(requestCode: Int, resultCode: Int) {
+    @Suppress("DEPRECATION")
+    private fun launchConfiguration(provider: AppWidgetProviderInfo) {
+        try {
+            host.startAppWidgetConfigureActivityForResult(activity, pendingId, 0, configRequest, null)
+        } catch (first: Exception) {
+            // Some vendors expose a configuration activity but reject the host intent sender.
+            // Direct launching is only valid for a provider in our own user profile.
+            try {
+                if (provider.profile != Process.myUserHandle()) throw first
+                val component = provider.configure ?: throw first
+                activity.startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                    setComponent(component)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId)
+                }, configRequest)
+            } catch (second: Exception) {
+                fail("Widget ayar ekranı açılamadı: " + label(provider), second)
+            }
+        }
+    }
+
+    fun canConfigure(entry: WidgetEntry): Boolean {
+        val provider = info(entry.id) ?: return false
+        return provider.configure != null &&
+            (optionalConfiguration(provider) || (Build.VERSION.SDK_INT >= 28 &&
+                provider.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0))
+    }
+
+    fun configure(entry: WidgetEntry) {
+        if (pendingId != AppWidgetManager.INVALID_APPWIDGET_ID || !canConfigure(entry)) return
+        val provider = info(entry.id) ?: return
+        lastError = null
+        reconfiguring = true
+        pendingId = entry.id
+        prefs.edit().putInt("pending", pendingId).apply()
+        launchConfiguration(provider)
+    }
+
+    fun handleResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != bindRequest && requestCode != configRequest) return
         if (pendingId == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        if (resultCode != Activity.RESULT_OK) {
-            cancelPending()
+        val returned = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId) ?: pendingId
+        if (returned != pendingId && returned != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            fail("Android beklenmeyen bir widget kimliği döndürdü.")
             return
         }
-        if (requestCode == bindRequest) configureOrFinish() else finishPending()
+        if (resultCode != Activity.RESULT_OK) {
+            val message = if (requestCode == bindRequest) "Widget ekleme izni verilmedi veya işlem iptal edildi."
+                else "Widget yapılandırması tamamlanmadı. Ayar ekranında Kaydet veya Ekle seçeneğini kullan."
+            fail(message)
+            return
+        }
+        if (requestCode == bindRequest) configureOrFinish()
+        else if (reconfiguring) clearPending()
+        else finishPending()
     }
 
     private fun finishPending() {
         val provider = info(pendingId)
-        if (provider == null) { cancelPending(); return }
-        // Provider minHeight returned by AppWidgetManager is in pixels.
-        val minDp = (provider.minHeight / activity.resources.displayMetrics.density).roundToInt()
-        val entry = WidgetEntry(pendingId, height = minDp.coerceIn(100, 600))
-        entries = entries + entry
+        if (provider == null) { fail("Widget sağlayıcısı bulunamadı."); return }
+        val entry = WidgetEntry(pendingId, height = initialHeight(provider))
+        if (entries.none { it.id == entry.id }) entries = entries + entry
         persist()
         clearPending()
         onAdded()
@@ -142,12 +214,24 @@ class WidgetController(private val activity: Activity, private val onAdded: () -
 
     private fun clearPending() {
         pendingId = AppWidgetManager.INVALID_APPWIDGET_ID
+        reconfiguring = false
         prefs.edit().remove("pending").apply()
     }
+
     private fun cancelPending() {
-        if (pendingId != AppWidgetManager.INVALID_APPWIDGET_ID) runCatching { host.deleteAppWidgetId(pendingId) }
+        if (pendingId != AppWidgetManager.INVALID_APPWIDGET_ID && !reconfiguring &&
+            entries.none { it.id == pendingId }) runCatching { host.deleteAppWidgetId(pendingId) }
         clearPending()
     }
+
+    private fun fail(message: String, error: Exception? = null) {
+        if (error != null) Log.w("SadeWidgets", message, error)
+        cancelPending()
+        lastError = message
+        toast(message)
+    }
+
+    fun dismissError() { lastError = null }
 
     fun change(entry: WidgetEntry) {
         entries = entries.map { if (it.id == entry.id) entry.copy(height = entry.height.coerceIn(64, 600)) else it }
@@ -244,6 +328,10 @@ fun WidgetSettings(controller: WidgetController, back: () -> Unit) {
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(controller.title(entry), fontSize = 18.sp)
+                            if (controller.canConfigure(entry)) {
+                                TextButton(onClick = { controller.configure(entry) },
+                                    enabled = controller.pendingId == AppWidgetManager.INVALID_APPWIDGET_ID) { Text("Widget ayarları") }
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Favorilerin üstünde", Modifier.weight(1f))
                                 Switch(entry.above, { controller.change(entry.copy(above = it)) })
@@ -262,6 +350,11 @@ fun WidgetSettings(controller: WidgetController, back: () -> Unit) {
                 }
             }
         }
+    }
+    controller.lastError?.let { message ->
+        AlertDialog(onDismissRequest = controller::dismissError,
+            title = { Text("Widget ekleme sorunu") }, text = { Text(message) },
+            confirmButton = { TextButton(onClick = controller::dismissError) { Text("Tamam") } })
     }
     remove?.let { entry ->
         AlertDialog(onDismissRequest = { remove = null }, title = { Text("Widget kaldırılsın mı?") },

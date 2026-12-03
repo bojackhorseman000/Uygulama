@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Widget host uses Android's configuration result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        widgets.handleResult(requestCode, resultCode)
+        widgets.handleResult(requestCode, resultCode, data)
     }
 
     override fun onResume() {
